@@ -99,6 +99,7 @@ cargo run --release
 | Drag an edge or the bottom-right grip | Resize |
 | Mouse wheel | Scroll long text |
 | × at the top right | Hide the window (the app keeps running) |
+| `Ctrl+Alt+V` (`Ctrl+Option+V` on macOS) | Show / hide the window (works from any app) |
 | Right-click the window | Open the menu |
 | Tray / menu bar icon | Left- or right-click opens the menu |
 
@@ -108,7 +109,7 @@ Right-clicking the window and clicking the tray / menu bar icon open the same me
 
 | Item | What it does |
 | --- | --- |
-| Show | Bring back a hidden window |
+| Show / Hide | Toggle the window (same as the hotkey) |
 | Pause / Resume monitoring | Whether to react to clipboard changes |
 | Text view | Normal / Show control characters / Character codes ([details](#text-views)) |
 | Convert text and copy | Line endings, whitespace trimming, full/half width, normalization, case ([details](#text-conversion); available only for text) |
@@ -186,6 +187,7 @@ opacity=96
 theme=yellow
 view=normal
 language=auto
+hotkey=Ctrl+Alt+V
 background=C:\Users\me\Pictures\wallpaper.png
 font=Meiryo
 font_size=16
@@ -196,6 +198,8 @@ font_size=16
 | `theme` | `yellow` / `light` / `dark` |
 | `view` | `normal` / `controls` / `codes` |
 | `language` | `auto` / `ja` / `en` |
+
+`hotkey` is written like `Ctrl+Shift+F9` (leave it empty to disable it; changes take effect on the next launch). If another app already uses the key, you are told at startup.
 
 `background`, `font` and `font_size` are optional. Delete the file to go back to the defaults.
 

@@ -68,6 +68,10 @@ pub fn show() {
     });
 }
 
+pub fn is_visible() -> bool {
+    WINDOW.with(|w| w.borrow().as_ref().is_some_and(|window| window.isVisible()))
+}
+
 pub fn hide() {
     WINDOW.with(|w| {
         if let Some(window) = &*w.borrow() {

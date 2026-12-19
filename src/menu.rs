@@ -1,5 +1,6 @@
 //! トレイとウィンドウの右クリックで共通に使うメニュー
 
+use muda::accelerator::Accelerator;
 use muda::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::core::convert::{CONVERSION_GROUPS, Conversion, conversion_by_id, conversion_info};
@@ -12,7 +13,8 @@ use crate::tr_fmt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
-    Show,
+    /// 付箋の表示 / 非表示を切り替える
+    ToggleWindow,
     ToggleMonitoring,
     View(View),
     /// テキストを変換して、クリップボードに入れ直す
@@ -31,7 +33,7 @@ pub enum Command {
 impl Command {
     fn id(&self) -> String {
         match self {
-            Command::Show => "show".into(),
+            Command::ToggleWindow => "show".into(),
             Command::ToggleMonitoring => "toggle".into(),
             Command::View(v) => format!("view:{}", VIEWS.iter().find(|x| x.0 == *v).unwrap().1),
             Command::Convert(c) => format!("conv:{}", conversion_info(*c).id),
@@ -49,7 +51,7 @@ impl Command {
     pub fn from_id(id: &str) -> Option<Command> {
         Some(match id.split_once(':') {
             None => match id {
-                "show" => Command::Show,
+                "show" => Command::ToggleWindow,
                 "toggle" => Command::ToggleMonitoring,
                 "exit" => Command::Exit,
                 _ => return None,
@@ -97,7 +99,8 @@ fn language_label(l: Language) -> &'static str {
 
 impl AppMenu {
     /// 現在の言語(`i18n::set_lang`)でメニューを作る。言語を切り替えたら、作り直す
-    pub fn new(settings: &Settings, monitoring: bool) -> AppMenu {
+    /// `hotkey` は、登録できた表示 / 非表示のホットキー(メニューの項目の横に書く)
+    pub fn new(settings: &Settings, monitoring: bool, hotkey: Option<&str>) -> AppMenu {
         let toggle = item(Command::ToggleMonitoring, tr("監視を一時停止", "Pause monitoring"));
         let views: Vec<_> = VIEWS
             .iter()
@@ -156,7 +159,8 @@ impl AppMenu {
         // 言語メニューの名前は、迷子にならないよう、常に二か国語で書く
         let language_menu = sub("言語 / Language", languages.iter().map(|(_, i)| i as &dyn IsMenuItem).collect());
 
-        let show = item(Command::Show, tr("表示", "Show"));
+        let accelerator = hotkey.and_then(|k| k.parse::<Accelerator>().ok());
+        let show = MenuItem::with_id(Command::ToggleWindow.id(), tr("表示 / 非表示", "Show / Hide"), true, accelerator);
         let exit = item(Command::Exit, tr("終了", "Quit"));
         let menu = Menu::new();
         let sep1 = PredefinedMenuItem::separator();
@@ -248,7 +252,7 @@ mod tests {
     #[test]
     fn command_ids_roundtrip() {
         let mut cmds = vec![
-            Command::Show,
+            Command::ToggleWindow,
             Command::ToggleMonitoring,
             Command::BackgroundSelect,
             Command::BackgroundClear,

@@ -24,6 +24,7 @@ use crate::core::settings::{
 use crate::core::text::{Piece, code_rows, detail, display_pieces, omitted_note, type_label};
 use crate::core::theme::{Palette, blend, palette};
 use crate::fonts::{DEFAULT_FONT, FontBook};
+use crate::hotkey;
 use crate::menu::{AppMenu, Command, tray_icon_rgba};
 use crate::platform;
 use crate::tr_fmt;
@@ -70,6 +71,8 @@ pub struct App {
     menu: AppMenu,
     command_rx: mpsc::Receiver<Command>,
     tray: Option<TrayIcon>,
+    /// 表示 / 非表示のホットキー。登録できなかったときは None
+    hotkey: Option<hotkey::Registered>,
     fonts: FontBook,
     prepared: bool,
     scroll_reset: bool,
@@ -96,8 +99,22 @@ impl App {
         let monitoring = Arc::new(AtomicBool::new(true));
         let clipboard_rx = clipboard::spawn(ctx.clone(), monitoring.clone());
 
-        let menu = AppMenu::new(&settings, true);
         let (tx, command_rx) = mpsc::channel();
+        let hotkey = (!settings.hotkey.is_empty())
+            .then(|| {
+                let (tx, ctx) = (tx.clone(), ctx.clone());
+                hotkey::register(&settings.hotkey, move || {
+                    let _ = tx.send(Command::ToggleWindow);
+                    ctx.request_repaint();
+                })
+            })
+            .flatten();
+        let menu = AppMenu::new(&settings, true, hotkey.is_some().then_some(settings.hotkey.as_str()));
+        // 他のアプリが使っているなどで登録できなかったら、起動時に知らせる
+        let notice = (!settings.hotkey.is_empty() && hotkey.is_none()).then(|| {
+            let key = &settings.hotkey;
+            (tr_fmt!("ホットキー {key} を使えません", "Hotkey {key} is unavailable"), Instant::now())
+        });
         {
             let (tx, ctx) = (tx.clone(), ctx.clone());
             MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
@@ -126,12 +143,13 @@ impl App {
         App {
             settings,
             content: Content::Unknown,
-            notice: None,
+            notice,
             clipboard_rx,
             monitoring,
             menu,
             command_rx,
             tray,
+            hotkey,
             fonts,
             prepared: false,
             scroll_reset: false,
@@ -161,7 +179,8 @@ impl App {
     fn set_language(&mut self, ctx: &egui::Context, language: Language) {
         self.settings.language = language;
         i18n::set_lang(i18n::resolve(language));
-        self.menu = AppMenu::new(&self.settings, self.is_monitoring());
+        let key = self.hotkey.is_some().then_some(self.settings.hotkey.as_str());
+        self.menu = AppMenu::new(&self.settings, self.is_monitoring(), key);
         if let Some(tray) = &self.tray {
             tray.set_menu(Some(Box::new(self.menu.menu.clone())));
         }
@@ -248,7 +267,8 @@ impl App {
 
     fn run(&mut self, cmd: Command, ctx: &egui::Context, frame: &eframe::Frame) {
         match cmd {
-            Command::Show => platform::show(),
+            Command::ToggleWindow if platform::is_visible() => platform::hide(),
+            Command::ToggleWindow => platform::show(),
             Command::ToggleMonitoring => {
                 let now = !self.is_monitoring();
                 self.monitoring.store(now, Ordering::Relaxed);

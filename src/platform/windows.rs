@@ -240,6 +240,10 @@ pub fn show() {
     }
 }
 
+pub fn is_visible() -> bool {
+    stored_hwnd().is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd).as_bool() })
+}
+
 pub fn hide() {
     if let Some(hwnd) = stored_hwnd() {
         unsafe {

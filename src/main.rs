@@ -4,6 +4,7 @@ mod app;
 mod clipboard;
 mod core;
 mod fonts;
+mod hotkey;
 mod menu;
 mod platform;
 

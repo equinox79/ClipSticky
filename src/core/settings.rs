@@ -47,8 +47,13 @@ pub fn view_label(v: View) -> &'static str {
     }
 }
 
+/// 表示 / 非表示を切り替えるホットキーの標準
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+V";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    /// 表示 / 非表示のホットキー。空なら使わない
+    pub hotkey: String,
     pub pos: Option<(f32, f32)>,
     /// Windows のウィンドウ位置(物理ピクセル)。画面ごとに拡大率が違っても、同じ場所に戻せる
     pub pos_px: Option<(i32, i32)>,
@@ -67,6 +72,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            hotkey: DEFAULT_HOTKEY.to_string(),
             pos: None,
             pos_px: None,
             size: None,
@@ -92,6 +98,7 @@ impl Settings {
             let value = value.trim();
             match key.trim() {
                 "left" => left = value.parse::<f32>().ok(),
+                "hotkey" => s.hotkey = value.to_string(),
                 "x_px" => x_px = value.parse::<i32>().ok(),
                 "y_px" => y_px = value.parse::<i32>().ok(),
                 "top" => top = value.parse::<f32>().ok(),
@@ -135,6 +142,7 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         let mut out = String::new();
+        out.push_str(&format!("hotkey={}\n", self.hotkey));
         if let Some((l, t)) = self.pos {
             out.push_str(&format!("left={l:.1}\ntop={t:.1}\n"));
         }
@@ -193,6 +201,7 @@ mod tests {
     #[test]
     fn roundtrip() {
         let s = Settings {
+            hotkey: "Ctrl+Shift+F9".to_string(),
             pos: Some((100.0, 50.0)),
             pos_px: Some((3900, -20)),
             size: Some((400.0, 300.0)),
