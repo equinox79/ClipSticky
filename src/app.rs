@@ -81,7 +81,7 @@ pub struct App {
     /// ウィンドウの位置・サイズが変わってから保存するまでの待ち
     geometry_dirty_since: Option<Instant>,
     /// 移動ドラッグ中の(開始時のウィンドウ位置, 開始時のカーソルの画面座標)
-    window_drag: Option<(egui::Pos2, (f32, f32))>,
+    window_drag: Option<((f32, f32), (f32, f32))>,
 }
 
 impl App {
@@ -314,7 +314,9 @@ impl App {
     /// 初回のウィンドウ設定と、保存位置がないときの初期位置
     fn first_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         platform::prepare_window(frame);
+        platform::restore_position(self.settings.pos_px);
         if self.settings.pos.is_none()
+            && self.settings.pos_px.is_none()
             && let Some(monitor) = ctx.input(|i| i.viewport().monitor_size)
         {
             let size = self.settings.size.unwrap_or(DEFAULT_SIZE);
@@ -328,10 +330,12 @@ impl App {
         if let (Some(outer), Some(inner)) = (outer, inner) {
             let pos = Some((outer.min.x, outer.min.y));
             let size = Some((inner.width(), inner.height()));
+            let pos_px = platform::window_px();
             // フォント選択中に一時的に広げたサイズは保存しない
             let picking = self.font_picker.is_some();
-            if pos != self.settings.pos || (!picking && size != self.settings.size) {
+            if pos != self.settings.pos || pos_px != self.settings.pos_px || (!picking && size != self.settings.size) {
                 self.settings.pos = pos;
+                self.settings.pos_px = pos_px;
                 if !picking {
                     self.settings.size = size;
                 }
@@ -687,15 +691,16 @@ impl eframe::App for App {
         {
             let outer = ctx.input(|i| i.viewport().outer_rect);
             let hover = ctx.input(|i| i.pointer.hover_pos());
-            if let (Some(outer), Some(cursor), Some(hover), Some(origin)) = (outer, platform::cursor_pos(ctx.pixels_per_point()), hover, origin) {
+            let start = outer.and_then(platform::drag_origin);
+            if let (Some(start), Some(cursor), Some(hover), Some(origin)) = (start, platform::cursor_pos(ctx.pixels_per_point()), hover, origin) {
                 // 判定が遅れる分(押してからの移動量)を引いて、押した位置のカーソル座標を基準にする
-                let moved = hover - origin;
-                self.window_drag = Some((outer.min, (cursor.0 - moved.x, cursor.1 - moved.y)));
+                let moved = (hover - origin) * platform::units_per_point(ctx.pixels_per_point());
+                self.window_drag = Some((start, (cursor.0 - moved.x, cursor.1 - moved.y)));
             }
         }
         if let (Some((start_pos, start_cursor)), Some(cursor)) = (self.window_drag, platform::cursor_pos(ctx.pixels_per_point())) {
-            let delta = vec2(cursor.0 - start_cursor.0, cursor.1 - start_cursor.1);
-            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(start_pos + delta));
+            let pos = (start_pos.0 + cursor.0 - start_cursor.0, start_pos.1 + cursor.1 - start_cursor.1);
+            platform::move_window(&ctx, pos);
         }
         if whole.secondary_clicked() {
             platform::show_context_menu(frame, &self.menu.menu);

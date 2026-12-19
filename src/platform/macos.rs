@@ -85,6 +85,26 @@ pub fn cursor_pos(_ppp: f32) -> Option<(f32, f32)> {
     Some((p.x as f32, (height - p.y) as f32))
 }
 
+/// 移動ドラッグの座標は論理ポイントなので、1 論理ポイント = 1 単位
+pub fn units_per_point(_ppp: f32) -> f32 {
+    1.0
+}
+
+pub fn drag_origin(outer: eframe::egui::Rect) -> Option<(f32, f32)> {
+    Some((outer.min.x, outer.min.y))
+}
+
+pub fn move_window(ctx: &eframe::egui::Context, pos: (f32, f32)) {
+    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::OuterPosition(pos.into()));
+}
+
+/// Windows だけで使う(macOS の位置は論理ポイントの pos で保存・復元する)
+pub fn window_px() -> Option<(i32, i32)> {
+    None
+}
+
+pub fn restore_position(_saved: Option<(i32, i32)>) {}
+
 /// カーソル位置にネイティブのコンテキストメニューを出す(選択結果は MenuEvent で届く)
 pub fn show_context_menu(frame: &eframe::Frame, menu: &muda::Menu) {
     use muda::ContextMenu;

@@ -2,7 +2,10 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, CreateRectRgn, SetWindowRgn};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, CreateRectRgn, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+    MonitorFromPoint, MonitorFromRect, SetWindowRgn,
+};
 use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
 use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -13,14 +16,76 @@ pub fn change_count() -> u64 {
     unsafe { GetClipboardSequenceNumber() as u64 }
 }
 
-/// カーソルの画面座標(論理ポイント)。ウィンドウの移動ドラッグに使う。
-/// ppp は 1 論理ポイントあたりの物理ピクセル数
-pub fn cursor_pos(ppp: f32) -> Option<(f32, f32)> {
-    let mut pt = windows::Win32::Foundation::POINT::default();
+/// カーソルの画面座標。単位は物理ピクセル。ウィンドウの移動ドラッグに使う
+pub fn cursor_pos(_ppp: f32) -> Option<(f32, f32)> {
+    let mut pt = POINT::default();
     unsafe { GetCursorPos(&mut pt).ok()? };
-    Some((pt.x as f32 / ppp, pt.y as f32 / ppp))
+    Some((pt.x as f32, pt.y as f32))
 }
 
+/// 移動ドラッグの座標(cursor_pos / drag_origin)で、1 論理ポイントが何単位か
+pub fn units_per_point(ppp: f32) -> f32 {
+    ppp
+}
+
+/// 移動ドラッグを始めるときのウィンドウ位置(物理ピクセル)。
+/// 論理ポイントは画面の拡大率で変わり、拡大率の違う画面をまたぐとずれるので、物理ピクセルで扱う
+pub fn drag_origin(_outer: eframe::egui::Rect) -> Option<(f32, f32)> {
+    window_px().map(|(x, y)| (x as f32, y as f32))
+}
+
+pub fn move_window(_ctx: &eframe::egui::Context, pos: (f32, f32)) {
+    set_window_px(pos.0.round() as i32, pos.1.round() as i32);
+}
+
+fn window_rect() -> Option<RECT> {
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(stored_hwnd()?, &mut rect).ok()? };
+    Some(rect)
+}
+
+/// ウィンドウの左上の位置(物理ピクセル)。保存に使う
+pub fn window_px() -> Option<(i32, i32)> {
+    window_rect().map(|r| (r.left, r.top))
+}
+
+fn set_window_px(x: i32, y: i32) {
+    if let Some(hwnd) = stored_hwnd() {
+        unsafe {
+            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+
+fn work_area(monitor: HMONITOR) -> Option<RECT> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(monitor, &mut info).as_bool().then_some(info.rcWork) }
+}
+
+/// ウィンドウのうち、つかんで動かせるだけの部分(縦横 80px 以上)が画面の中にあるか
+fn enough_visible(window: RECT, work: RECT) -> bool {
+    let w = window.right.min(work.right) - window.left.max(work.left);
+    let h = window.bottom.min(work.bottom) - window.top.max(work.top);
+    w >= 80.min(window.right - window.left) && h >= 80.min(window.bottom - window.top)
+}
+
+/// 保存した位置に戻す。どの画面にも見えない位置(画面を外した・解像度を変えた等)なら、主画面の右上に出す
+pub fn restore_position(saved: Option<(i32, i32)>) {
+    if let Some((x, y)) = saved {
+        set_window_px(x, y);
+    }
+    // 拡大率の違う画面へ移ると大きさが変わるので、移したあとにもう一度確かめる
+    for _ in 0..2 {
+        let Some(rect) = window_rect() else { return };
+        let monitor = unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) };
+        if !monitor.is_invalid() && work_area(monitor).is_some_and(|work| enough_visible(rect, work)) {
+            return;
+        }
+        let primary = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+        let Some(work) = work_area(primary) else { return };
+        set_window_px(work.right - (rect.right - rect.left) - 24, work.top + 24);
+    }
+}
 /// 起動前に eframe の設定を OS 向けに調整する(Windows では不要)
 pub fn configure(_options: &mut eframe::NativeOptions) {}
 
@@ -180,5 +245,23 @@ pub fn hide() {
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(left: i32, top: i32, width: i32, height: i32) -> RECT {
+        RECT { left, top, right: left + width, bottom: top + height }
+    }
+
+    #[test]
+    fn window_outside_the_screen_is_not_visible_enough() {
+        let work = rect(3840, 719, 1920, 1032);
+        assert!(enough_visible(rect(3900, 800, 500, 400), work));
+        assert!(enough_visible(rect(5680, 800, 500, 400), work));
+        assert!(!enough_visible(rect(5816, 1950, 791, 639), work));
+        assert!(!enough_visible(rect(5740, 800, 500, 400), work));
     }
 }

@@ -50,6 +50,8 @@ pub fn view_label(v: View) -> &'static str {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub pos: Option<(f32, f32)>,
+    /// Windows のウィンドウ位置(物理ピクセル)。画面ごとに拡大率が違っても、同じ場所に戻せる
+    pub pos_px: Option<(i32, i32)>,
     pub size: Option<(f32, f32)>,
     pub opacity: u32,
     pub theme: Theme,
@@ -66,6 +68,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             pos: None,
+            pos_px: None,
             size: None,
             opacity: DEFAULT_OPACITY,
             theme: Theme::Yellow,
@@ -83,11 +86,14 @@ impl Settings {
     pub fn parse(text: &str) -> Settings {
         let mut s = Settings::default();
         let (mut left, mut top, mut width, mut height) = (None, None, None, None);
+        let (mut x_px, mut y_px) = (None, None);
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else { continue };
             let value = value.trim();
             match key.trim() {
                 "left" => left = value.parse::<f32>().ok(),
+                "x_px" => x_px = value.parse::<i32>().ok(),
+                "y_px" => y_px = value.parse::<i32>().ok(),
                 "top" => top = value.parse::<f32>().ok(),
                 "width" => width = value.parse::<f32>().ok(),
                 "height" => height = value.parse::<f32>().ok(),
@@ -122,6 +128,7 @@ impl Settings {
             }
         }
         s.pos = left.zip(top);
+        s.pos_px = x_px.zip(y_px);
         s.size = width.zip(height).filter(|&(w, h)| w > 0.0 && h > 0.0);
         s
     }
@@ -130,6 +137,9 @@ impl Settings {
         let mut out = String::new();
         if let Some((l, t)) = self.pos {
             out.push_str(&format!("left={l:.1}\ntop={t:.1}\n"));
+        }
+        if let Some((x, y)) = self.pos_px {
+            out.push_str(&format!("x_px={x}\ny_px={y}\n"));
         }
         if let Some((w, h)) = self.size {
             out.push_str(&format!("width={w:.1}\nheight={h:.1}\n"));
@@ -184,6 +194,7 @@ mod tests {
     fn roundtrip() {
         let s = Settings {
             pos: Some((100.0, 50.0)),
+            pos_px: Some((3900, -20)),
             size: Some((400.0, 300.0)),
             opacity: 70,
             theme: Theme::Dark,
